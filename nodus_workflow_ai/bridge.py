@@ -1,0 +1,141 @@
+"""Turn a validated plan into a Nodus graph, and run it (#93 §4, §6).
+
+A planner emits a flat list. A workflow is a DAG. Something has to decide the
+edges, and this is that something.
+
+**Decision B, with A as the fallback** (`07-generated-plans.md` §4.1): a step's
+edges come from its own `after` when the planner emits one, and from position
+when it does not. A sequence is a correct DAG, just a narrow one — so a planner
+that has not learned to emit edges still produces something that runs, and one
+that has gets its parallelism.
+
+A serial chain alone would defeat the purpose: Nodus's orchestration value is the
+DAG, and a bridge that can only emit sequences hands back the least interesting
+shape.
+
+**Not inferred from data flow.** That is where this wants to end up (§4.1) and it
+needs a plan format declaring each step's inputs and outputs, which
+`PlannerBackend` does not have. Adding it changes a published package's protocol
+— a second decision, not a prerequisite.
+
+**The wrong edge is a real new failure mode and is not hidden.** A model
+asserting `after: ["analyze"]` on a step that does not need it costs parallelism;
+asserting the reverse costs correctness. Validation bounds what it can name; it
+cannot judge whether an edge is *right*.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .validation import ValidatedPlan
+
+#: The Nodus driver. Fixed source, not generated — a plan's tool names and
+#: arguments reach it as *data* through a host function, never as text spliced
+#: into a program. Generating source per plan would make every planner output a
+#: potential injection into the program that runs it.
+_DRIVER = """
+extern __plan_steps() -> list
+extern __plan_result(result: any) -> nil
+extern __plan_shape(groups: any) -> nil
+
+fn main() {
+    let plan = __plan_steps()
+    let built = {}
+    let nodes = []
+    for entry in plan {
+        let tool_name = entry["tool"]
+        let tool_args = entry["args"]
+        let deps = []
+        for dep in entry["after"] { deps = list_push(deps, built[dep]) }
+        let node = task(fn() { return tool_call(tool_name, tool_args) },
+                        {"name": entry["name"], "deps": deps})
+        built[entry["name"]] = node
+        nodes = list_push(nodes, node)
+    }
+    let g = graph(nodes)
+    // The plan is reported alongside the result because the DAG is the thing
+    // worth proving. A caller cannot tell a diamond from a chain by watching
+    // the order steps ran in -- both can produce the same order -- so
+    // `parallel_groups` is what makes "these two ran in parallel" falsifiable.
+    __plan_shape(plan_graph(g)["parallel_groups"])
+    __plan_result(run_graph(g))
+}
+"""
+
+
+def resolve_edges(plan: ValidatedPlan) -> list[dict[str, Any]]:
+    """Give every step its dependencies — declared, or positional.
+
+    Per-step, not per-plan: a plan may declare edges on some steps and not
+    others, and falling back for the whole plan because one step was silent
+    would discard the edges the planner *did* emit.
+
+    Three cases, and the middle one is the reason decision B is worth having:
+
+    ==========================  ===================================
+    the planner said            this step depends on
+    ==========================  ===================================
+    ``"after": ["fetch"]``      exactly that
+    ``"after": []``             nothing — it is a declared root
+    nothing at all              the step before it (fallback A)
+    ==========================  ===================================
+
+    An explicit empty list and an absent key are different statements. Treating
+    them the same would make a planner unable to say "these two run in
+    parallel" without also saying it for every step it forgot to annotate.
+    """
+    resolved: list[dict[str, Any]] = []
+    for index, entry in enumerate(plan.steps):
+        step = dict(entry)
+        if entry.get("after"):
+            step["after"] = list(entry["after"])
+        elif entry.get("after_explicit") or index == 0:
+            step["after"] = []
+        else:
+            step["after"] = [plan.steps[index - 1]["name"]]
+        resolved.append(step)
+    return resolved
+
+
+def plan_to_steps(plan: ValidatedPlan) -> list[dict[str, Any]]:
+    """The value handed to the Nodus driver: name, tool, args, after."""
+    return [
+        {
+            "name": step["name"],
+            "tool": step["tool"],
+            "args": dict(step["args"]),
+            "after": list(step["after"]),
+        }
+        for step in resolve_edges(plan)
+    ]
+
+
+def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
+    """Run a validated plan on a `NodusRuntime`, returning the graph result.
+
+    The runtime must already have the plan's tools registered; `validate_plan`
+    is what established that they exist. This deliberately does not register
+    anything itself — a bridge that installed tools would be granting authority
+    rather than using it.
+    """
+    steps = plan_to_steps(plan)
+    captured: dict[str, Any] = {}
+
+    runtime.register_function("__plan_steps", lambda: steps, arity=0)
+    runtime.register_function(
+        "__plan_result", lambda result: captured.setdefault("result", result), arity=1
+    )
+    runtime.register_function(
+        "__plan_shape", lambda groups: captured.setdefault("parallel_groups", groups), arity=1
+    )
+    outcome = runtime.run_source(_DRIVER)
+    if not outcome.get("ok"):
+        return {"ok": False, "error": outcome.get("error"), "result": None,
+                "parallel_groups": None}
+    return {
+        "ok": True,
+        "result": captured.get("result"),
+        "parallel_groups": captured.get("parallel_groups"),
+        "stdout": outcome.get("stdout"),
+    }

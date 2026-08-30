@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nodus-workflow-ai"
+version = "0.1.0"
+description = "Run a generated plan as a Nodus graph: validation before execution, and a grant narrowed to what the plan declared"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Shawn Knight" }]
+# Deliberately floated, never capped: a hard upper bound on a first-party
+# dependency turns every major into a two-repo release train (nodus-lang policy,
+# 2026-08-17).
+dependencies = ["nodus-lang>=5.8.0"]
+
+[project.optional-dependencies]
+agent = ["nodus-agent"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["nodus_workflow_ai*"]
