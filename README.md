@@ -22,21 +22,63 @@ a generated plan is allowed to run.
 
 ```python
 from nodus import NodusRuntime
-from nodus_agent import LocalPlanner
+from nodus.services.tool_runtime import TOOL_REGISTRY, _ensure_registry
 from nodus_workflow_ai import validate_plan, run_plan, PlanRejected
 
-raw = LocalPlanner().plan("fetch then analyze", tools, context)
+# The host's tools. The driver invokes them with `tool_call`, which reads
+# nodus-lang's process-wide TOOL_REGISTRY; a handler takes the step's args as
+# keyword arguments and returns a map with "ok".
+def fetch(url):
+    return {"ok": True, "value": f"page at {url}"}
+
+def analyze():
+    return {"ok": True, "value": "3 findings"}
+
+_ensure_registry()  # loads nodus-lang's built-in tools first
+for name, handler in {"demo.fetch": fetch, "demo.analyze": analyze}.items():
+    TOOL_REGISTRY[name] = {"handler": handler,
+                           "spec": {"name": name, "description": name, "parameters": {}}}
+
+# A planner's output. `nodus_agent.LocalPlanner().plan(objective, tools, context)`
+# returns this shape too, without step names or `after`.
+raw = {
+    "objective": "fetch then analyze",
+    "steps": [
+        {"name": "fetch", "tool": "demo.fetch", "args": {"url": "https://example.com"}},
+        {"name": "analyze", "tool": "demo.analyze"},
+    ],
+}
 
 try:
-    plan = validate_plan(raw, available_tools=[t["name"] for t in tools])
+    plan = validate_plan(raw, available_tools=["demo.fetch", "demo.analyze"])
 except PlanRejected as rejected:
     for finding in rejected.findings:
         print("rejected:", finding)
 else:
     outcome = run_plan(plan, NodusRuntime(timeout_ms=None))
-    print(outcome["result"]["steps"])      # {"fetch": ..., "analyze": ...}
-    print(outcome["parallel_groups"])      # [["fetch"], ["analyze"]]
+    print(outcome["ok"])
+    print({name: step["value"] for name, step in outcome["result"]["steps"].items()})
+    print(outcome["parallel_groups"])
 ```
+
+```text
+True
+{'fetch': 'page at https://example.com', 'analyze': '3 findings'}
+[['fetch'], ['analyze']]
+```
+
+Things the example depends on, as the code stands:
+
+- **Where tools must be registered.** `run_plan` registers none. Tools added with
+  `NodusRuntime.tool_registry.register(...)` are *not* visible to the driver's
+  `tool_call`, which reads only `nodus.services.tool_runtime.TOOL_REGISTRY`; a plan
+  naming one validates, then each step returns `Unknown tool`.
+- **Step names.** A step without `"name"` is named by position: `step_1`, `step_2`, ...
+  `LocalPlanner` emits no names, so its plans report `step_1`, `step_2`.
+- **`outcome["ok"]` is the run's, not each step's.** A tool that returns
+  `{"ok": False, ...}` (or is unknown) leaves its step's entry in
+  `outcome["result"]["steps"]` with `"ok": False`, the step still counts as completed,
+  and `outcome["ok"]` stays `True`. Check each step.
 
 ## The two things that carry the weight
 
