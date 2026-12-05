@@ -7,10 +7,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.2.0] — 2026-12-05
+
 **A call that worked can now fail**: `run_plan` raises `PlanRejected` for a
 plan whose steps name a tool outside its `granted_tools`. A plan straight from
 `validate_plan` never does; one altered after validation, or built by hand,
-can. So the next release is a minor.
+can. That is why this is a minor.
 
 ### Fixed
 
