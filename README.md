@@ -69,6 +69,17 @@ That is a real strengthening over "run the plan with the host's policy", and it
 costs nothing to compute: the tool list is already being collected for the
 existence check.
 
+How it is enforced, in two layers:
+
+- `run_plan` refuses, before any step runs, a plan whose steps name a tool
+  outside its `granted_tools` (`PlanRejected`). A `ValidatedPlan` is a plain
+  dataclass, so one can be altered after validation.
+- While the plan runs, the runtime's `capability_policy` is wrapped in
+  `narrowed_policy(plan.granted_tools, host_policy)`, which refuses any tool
+  call outside the grant and passes everything else to the host's policy, so
+  it can only remove authority. The host's policy is restored afterwards.
+  Do not share the runtime with a concurrent run while a plan is running.
+
 ## Dependency edges
 
 A planner emits a flat list; a workflow is a DAG. Something has to decide the

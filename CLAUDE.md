@@ -11,7 +11,9 @@ carrying `granted_tools`; `run_plan` turns it into a DAG (`resolve_edges`,
 
 - It declares **`nodus-lang>=5.8.0`** (step names on `task()`, nodus-lang #679, shipped
   there) and is **deliberately uncapped**, per the comment in `pyproject.toml`.
-- The package **imports nothing from nodus-lang.** It *emits Nodus source*: `run_plan`
+- The package **imports one thing from nodus-lang**, lazily: `nodus.runtime.capability`
+  (`CapabilityPolicy`, `CapabilityDecision`) inside `narrowed_policy`. Otherwise it
+  *emits Nodus source*: `run_plan`
   registers three host functions and runs the fixed `_DRIVER` program in `bridge.py`
   through `runtime.run_source`. So a nodus-lang change can break it without any import
   failing: syntax the driver uses stops parsing, or a builtin it calls (`task`, `graph`,
@@ -49,10 +51,13 @@ are the only checks.
   program that runs it (the comment above `_DRIVER` says so).
 - **`run_plan` registers no tools.** The runtime must already have them; registering
   them here would grant authority rather than use it.
-- **The narrowed grant is computed, not installed.** `run_plan` does not read
-  `plan.granted_tools` or pass a policy to the runtime. The narrowing holds because the
-  driver calls only the steps' own tools, and the tests assert the computed set, not a
-  runtime refusal. If you change the driver to call anything else, that stops being true.
+- **The narrowed grant is enforced in two layers** (#2; until then it was computed and
+  never read). `run_plan` raises `PlanRejected` if a step's tool is outside
+  `plan.granted_tools`, then runs under `narrowed_policy`, which wraps the runtime's own
+  `capability_policy` for the duration of the run and restores it in a `finally`. The
+  wrapper only ever removes authority: everything it does not refuse goes to the host's
+  policy. `tests/test_narrowed_grant.py` has one test per layer that fails if that layer
+  is removed (checked by removing each). It works on nodus-lang 5.8.0, the floor.
 - **An absent `after` and `after: []` are different.** Absent means "depends on the
   previous step"; `[]` declares a root. The fallback is per step, not per plan.
 - Acyclicity is not checked on purpose: the driver can only reference a task already
@@ -85,7 +90,7 @@ are the only checks.
 - A commit or PR body with `fix`/`close`/`resolve` before `#N` closes issue N on merge,
   even after "not". In this repo, `#93` and `#679` mean nodus-lang issues; write them as
   `nodus-lang#93` in commit text.
-- There is no `CHANGELOG.md`.
+- `CHANGELOG.md` (added with #2): entries go in `[Unreleased]` in the same PR as the change.
 - `Session Handoff Summary.md` at the root is gitignored: local notes on where work
   stopped, replaced each session, never committed.
 - Write files containing backslashes with the editor tools, not shell heredocs.

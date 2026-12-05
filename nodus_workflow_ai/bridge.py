@@ -28,7 +28,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from .validation import ValidatedPlan
+from .validation import PlanRejected, ValidatedPlan
+
+#: The builtins that invoke a tool by name (nodus-lang's `tool` capability
+#: group). The first argument of each is the tool's name.
+_TOOL_INVOKE_TARGETS = frozenset({"tool_call", "tool_invoke", "__action_tool"})
 
 #: The Nodus driver. Fixed source, not generated — a plan's tool names and
 #: arguments reach it as *data* through a host function, never as text spliced
@@ -111,6 +115,34 @@ def plan_to_steps(plan: ValidatedPlan) -> list[dict[str, Any]]:
     ]
 
 
+def narrowed_policy(granted_tools: frozenset[str], inner: Any = None) -> Any:
+    """A `CapabilityPolicy` that refuses any tool outside *granted_tools* (§6).
+
+    Every other request, and every granted tool, goes to *inner* (the host's
+    own policy), so the narrowing can only remove authority: a tool the host
+    refuses stays refused even when the plan declared it. With no inner
+    policy, what is not a tool call is allowed, as it would be without one.
+    """
+    from nodus.runtime.capability import (  # noqa: PLC0415
+        CapabilityDecision,
+        CapabilityPolicy,
+    )
+
+    class _NarrowedToPlan(CapabilityPolicy):
+        def check(self, request: Any) -> Any:
+            if request.target in _TOOL_INVOKE_TARGETS:
+                name = request.args[0] if request.args else None
+                if name not in granted_tools:
+                    return CapabilityDecision.deny(
+                        f"tool {name!r} is not in this plan's grant"
+                    )
+            if inner is not None:
+                return inner.check(request)
+            return CapabilityDecision.allow()
+
+    return _NarrowedToPlan()
+
+
 def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
     """Run a validated plan on a `NodusRuntime`, returning the graph result.
 
@@ -118,7 +150,29 @@ def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
     is what established that they exist. This deliberately does not register
     anything itself — a bridge that installed tools would be granting authority
     rather than using it.
+
+    **The plan runs under its narrowed grant** (#2). Two layers:
+
+    * before anything runs, every step's tool must be in
+      ``plan.granted_tools``, or `PlanRejected` is raised. A `ValidatedPlan` is
+      a plain dataclass, so one can be altered after validation, or built
+      without it;
+    * for the duration of the run, ``runtime.capability_policy`` is wrapped in
+      `narrowed_policy`, which refuses any tool call outside the grant and
+      defers everything else to the host's policy. It is restored afterwards,
+      even if the run raises. Do not share the runtime with a concurrent run
+      while this is in progress: the narrowed policy is the runtime's policy
+      until it returns.
+
+    Until #2 the grant was computed and never read, so it held only because the
+    driver calls nothing but the steps' own tools.
     """
+    undeclared = sorted({step["tool"] for step in plan.steps} - set(plan.granted_tools))
+    if undeclared:
+        raise PlanRejected(
+            [f"step tool {tool!r} is not in the plan's granted_tools" for tool in undeclared]
+        )
+
     steps = plan_to_steps(plan)
     captured: dict[str, Any] = {}
 
@@ -129,7 +183,12 @@ def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
     runtime.register_function(
         "__plan_shape", lambda groups: captured.setdefault("parallel_groups", groups), arity=1
     )
-    outcome = runtime.run_source(_DRIVER)
+    host_policy = getattr(runtime, "capability_policy", None)
+    runtime.capability_policy = narrowed_policy(plan.granted_tools, host_policy)
+    try:
+        outcome = runtime.run_source(_DRIVER)
+    finally:
+        runtime.capability_policy = host_policy
     if not outcome.get("ok"):
         return {"ok": False, "error": outcome.get("error"), "result": None,
                 "parallel_groups": None}
