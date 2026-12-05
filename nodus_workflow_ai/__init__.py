@@ -14,11 +14,12 @@ Two things carry the weight:
   that will fail at step 7 is rejected at step 0, while the run has not touched
   the world yet.
 * the narrowed grant — a plan runs under the tools it *declared*, not the host's
-  ambient policy. A plan attempting a tool it did not name is refused even where
-  the host would have allowed it.
+  ambient policy. `run_plan` refuses a plan whose steps name a tool outside its
+  `granted_tools`, and runs it under `narrowed_policy`, which refuses any tool
+  call outside the grant even where the host would have allowed it.
 """
 
-from .bridge import plan_to_steps, resolve_edges, run_plan
+from .bridge import narrowed_policy, plan_to_steps, resolve_edges, run_plan
 from .validation import (
     DEFAULT_MAX_STEPS,
     PlanRejected,
@@ -30,6 +31,7 @@ __all__ = [
     "DEFAULT_MAX_STEPS",
     "PlanRejected",
     "ValidatedPlan",
+    "narrowed_policy",
     "plan_to_steps",
     "resolve_edges",
     "run_plan",
