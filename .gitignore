@@ -2,3 +2,4 @@ __pycache__/
 *.egg-info/
 .nodus/
 .pytest_cache/
+Session Handoff Summary.md
