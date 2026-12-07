@@ -34,14 +34,27 @@ PYTHONPATH="C:/dev/Coding Language/src" "C:/dev/Coding Language/.venv/Scripts/py
 ```
 
 Both are clean today. The package is **not installed** in the language repo's `.venv`;
-the tests import it from the repo root. **Each test file also hard-codes
-`sys.path.insert(0, r"C:\dev\Coding Language\src")`**, so on this machine the tests use
-the working tree of nodus-lang whatever is installed, and on any other machine that line
-does nothing. `test_local_planner.py` skips when `nodus-agent` is absent (it is installed
-editable in `.venv`).
+the tests import it from the repo root. **The tests use whichever nodus-lang is
+importable.** Until 2026-12-06 each test file also hard-coded
+`sys.path.insert(0, r"C:\dev\Coding Language\src")`, so on this machine every run
+tested the working tree whatever was installed. Now the `PYTHONPATH` in the command
+above does that, as Gate 10a does. To test a PyPI release, use a venv with
+`pip install -e ".[agent,dev]"` and no `PYTHONPATH`. `test_local_planner.py` skips when
+`nodus-agent` is absent; nodus-agent needs Python 3.11+.
 
-**There is no CI in this repo.** A local run, and Gate 10a at each nodus-lang release,
-are the only checks.
+**CI** (`.github/workflows/ci.yml`, since 2026-12-06) has one job, **`test`**, the
+required status check on `main` (branches up to date, applied to admins). It runs:
+- pytest on 3.10 without `[agent]`, then on 3.11, 3.12 and 3.13 with `[agent]`, where
+  any skip fails the step;
+- pytest against `nodus-lang==5.8.0`, the floor (the steps above get the latest);
+- the build, `twine check`, and `.github/wheel_smoke.py` against the installed wheel.
+  The smoke test runs the README Usage example to its documented output and checks a
+  refusal.
+
+There is no `dependents` job: nothing depends on this package. Gate 10a at each
+nodus-lang release covers the other direction. On 2026-12-06: 34 passed on nodus-lang
+6.4.0 and on 5.8.0 from PyPI, and with `PYTHONPATH` at the working tree. If the job is
+renamed, the protection rule has to change with it.
 
 ## Rules
 
@@ -71,9 +84,10 @@ are the only checks.
 
 1. Bump `pyproject.toml`; run the suite.
 2. PR to `main` and merge it.
-3. **`dist/` is tracked in git here** (the 0.1.0 wheel and sdist were committed). Clear
-   it, then `python -m build` from a clean tree and `python -m twine check dist/*`.
-   Decide with the user whether new builds get committed; the other companions do not.
+3. Build from a clean `git worktree` of the merged `main` into a scratch directory:
+   `python -m build` → `python -m twine check`. `dist/` is gitignored; until
+   2026-12-06 the 0.1.0 wheel and sdist were tracked here, and the user chose to
+   untrack them (they stay in history, commit `c491894`).
 4. `python -m twine upload dist/nodus_workflow_ai-X.Y.Z*` (account-scoped token in
    `~/.pypirc`, which also created this project on first upload). **Never write a token
    into any file in any repo.**
@@ -84,8 +98,8 @@ are the only checks.
 
 ## Repo mechanics
 
-- **Default branch is `main`.** It is not protected, but changes still go through a PR;
-  the user merges. Commit with the
+- **Default branch is `main`, and it is protected** (since 2026-12-06): a PR, the
+  `test` check, and an up-to-date branch are required, for admins too. The user merges. Commit with the
   `Co-Authored-By: Claude <model you are running> <noreply@anthropic.com>` trailer.
 - A commit or PR body with `fix`/`close`/`resolve` before `#N` closes issue N on merge,
   even after "not". In this repo, `#93` and `#679` mean nodus-lang issues; write them as

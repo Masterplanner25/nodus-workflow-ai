@@ -14,7 +14,6 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))  # noqa: E402
-sys.path.insert(0, r"C:\dev\Coding Language\src")  # noqa: E402
 
 from nodus.runtime.embedding import NodusRuntime  # noqa: E402
 from nodus.services.tool_runtime import TOOL_REGISTRY, _ensure_registry  # noqa: E402
