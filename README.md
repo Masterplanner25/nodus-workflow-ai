@@ -174,8 +174,49 @@ generated run reports an empty `steps` map.
 
 `nodus-agent` is optional, and only for its planners.
 
+## Compatibility
+
+What code depends on:
+- **`validate_plan`, `run_plan`, `PlanRejected` and `ValidatedPlan`**, their
+  arguments, and the shape of `run_plan`'s result (`ok`, `result["steps"]`,
+  `parallel_groups`).
+- **The plan format a planner produces**: `steps` with `name`, `tool`, `args`
+  and `after`, including the difference between an absent `after` and `after: []`.
+- **What validation refuses, and the narrowed grant.** A plan that validated
+  before should still validate, and a step can never use a tool outside
+  `granted_tools`.
+- **nodus-lang `>=5.8.0`, deliberately uncapped.** CI runs the suite against
+  nodus-lang 5.8.0 and the latest release; nodus-lang's own release gate runs it
+  against nodus-lang's source.
+
+**What counts as breaking:**
+
+| Change | Effect on existing code | Kind |
+|---|---|---|
+| A public name or argument removed or renamed, or the result's shape changed | Callers break | Breaking |
+| The plan format changed, or a plan that validated is now refused | Planner output that ran no longer runs | Breaking |
+| Raising the nodus-lang floor | Installs on older nodus-lang can't upgrade | Breaking |
+| Validation refuses something unsafe it let through | A plan that should never have run now doesn't | A fix; listed under Security or Fixed |
+| A new optional argument, result field or check that only reports | None | Compatible |
+
+The narrowed grant only ever removes authority, so tightening it is a fix even
+when it refuses something that ran before. Before 1.0, a compatible change takes a
+patch release and a breaking change a minor release (0.x → 0.x+1). A breaking
+change's CHANGELOG entry opens by saying what breaks.
+
 ## Tests
 
 ```
+pip install -e ".[agent,dev]"
 pytest tests/ -q
 ```
+
+The tests use whichever nodus-lang is installed. To test against a nodus-lang
+checkout, put its `src` first: `PYTHONPATH=path/to/nodus-lang/src pytest tests/ -q`
+(nodus-lang's release gate does that). `[agent]` needs Python 3.11 or newer;
+without it, the planner tests skip.
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+MIT — see [LICENSE](LICENSE).

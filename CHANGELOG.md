@@ -7,6 +7,29 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`LICENSE`.** `pyproject.toml` always said MIT, but the repository had no license
+  file and the wheels shipped none. Also new: `SECURITY.md` and `CONTRIBUTING.md`.
+- **`py.typed`.** The package already had type hints, but without this marker mypy
+  and other type checkers ignored them in an installed copy.
+- **PyPI metadata.** Adds classifiers (Python 3.10–3.13, `Typing :: Typed`),
+  keywords, and Homepage, Repository, Changelog and Issues links. `license` is now
+  the SPDX expression `"MIT"` with `license-files`, rather than the deprecated
+  `{ text = ... }` table.
+- **README: "Compatibility".** Lists what callers and planners rely on (the API and
+  result shape, the plan format, what validation refuses, the nodus-lang floor) and
+  which changes break them.
+
+### Changed
+
+- **The tests use the installed nodus-lang.** Each test file put
+  `C:\dev\Coding Language\src` first on `sys.path`, so on the maintainer's machine
+  every run tested that checkout whatever was installed, and elsewhere the line did
+  nothing. To test a checkout, set `PYTHONPATH`, as nodus-lang's release gate does.
+- **`dist/` is no longer tracked.** The committed 0.1.0 wheel and sdist are removed
+  from the tree; 0.1.0 remains on PyPI and in git history.
+
 ---
 
 ## [0.2.0] — 2026-12-05

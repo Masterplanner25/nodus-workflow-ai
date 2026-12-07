@@ -3,3 +3,5 @@ __pycache__/
 .nodus/
 .pytest_cache/
 Session Handoff Summary.md
+dist/
+build/

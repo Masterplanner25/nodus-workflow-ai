@@ -16,7 +16,6 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))  # noqa: E402
-sys.path.insert(0, r"C:\dev\Coding Language\src")  # noqa: E402
 
 from nodus_workflow_ai import validate_plan  # noqa: E402
 

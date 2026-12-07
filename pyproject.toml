@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,8 +8,24 @@ version = "0.2.0"
 description = "Run a generated plan as a Nodus graph: validation before execution, and a grant narrowed to what the plan declared"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Shawn Knight" }]
+keywords = ["nodus", "workflow", "plan", "agent", "llm", "dag", "capabilities"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 # Deliberately floated, never capped: a hard upper bound on a first-party
 # dependency turns every major into a two-repo release train (nodus-lang policy,
 # 2026-08-17).
@@ -19,5 +35,14 @@ dependencies = ["nodus-lang>=5.8.0"]
 agent = ["nodus-agent"]
 dev = ["pytest"]
 
+[project.urls]
+Homepage = "https://github.com/Masterplanner25/nodus-workflow-ai"
+Repository = "https://github.com/Masterplanner25/nodus-workflow-ai"
+Changelog = "https://github.com/Masterplanner25/nodus-workflow-ai/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Masterplanner25/nodus-workflow-ai/issues"
+
 [tool.setuptools.packages.find]
 include = ["nodus_workflow_ai*"]
+
+[tool.setuptools.package-data]
+nodus_workflow_ai = ["py.typed"]
