@@ -7,6 +7,10 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.3.0] — 2026-12-06
+
 **A failed step now fails the run** (#6). A step whose tool fails no longer counts
 as completed: the steps that depend on it don't run, and `run_plan` returns
 `ok: False`. Code that read `ok` as "the driver ran" and checked each step itself

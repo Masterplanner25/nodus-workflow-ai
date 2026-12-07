@@ -99,7 +99,7 @@ renamed, the protection rule has to change with it.
    `~/.pypirc`, which also created this project on first upload). **Never write a token
    into any file in any repo.**
 5. Tag `vX.Y.Z` and create the GitHub release **only after** the upload succeeds. 0.1.0
-   has neither a tag nor a release.
+   has neither a tag nor a release; 0.2.0 and later do.
 6. `pip install nodus-workflow-ai==X.Y.Z` in a fresh venv to confirm. PyPI's JSON API
    and simple index lag for minutes after an upload; that is not a failed upload.
 
