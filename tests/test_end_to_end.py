@@ -133,9 +133,14 @@ class EndToEndTests(unittest.TestCase):
             available_tools=["plan.boom"],
         )
         outcome = run_plan(plan, NodusRuntime(timeout_ms=None))
-        self.assertTrue(outcome["ok"], outcome.get("error"))
-        result = outcome.get("result") or {}
-        self.assertIn("explode", str(result))
+        # Through 0.2.0 this only asserted "explode" in str(result), which the
+        # step's name satisfied whatever its status; the step was "completed"
+        # and the run ok (#6).
+        self.assertFalse(outcome["ok"])
+        self.assertEqual(["explode"], outcome["result"]["failed"])
+        self.assertEqual({"explode": "failed"}, outcome["result"]["statuses"])
+        self.assertEqual({"explode": {"ok": False, "error": "tool exploded"}},
+                         outcome["failures"])
 
     def test_nothing_runs_when_the_plan_is_rejected(self):
         """Criterion 2 against the real substrate, not just the validator."""

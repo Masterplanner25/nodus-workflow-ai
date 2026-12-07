@@ -7,6 +7,32 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**A failed step now fails the run** (#6). A step whose tool fails no longer counts
+as completed: the steps that depend on it don't run, and `run_plan` returns
+`ok: False`. Code that read `ok` as "the driver ran" and checked each step itself
+should read `ok`, or the new `failures`, instead. A run with a capability-refused
+step is also `ok: False` now. Under the README's Compatibility rules, this makes the
+next release a minor (0.3.0).
+
+### Fixed
+
+- **#6: a step whose tool failed was marked completed, its dependents ran, and
+  `run_plan` returned `ok: True`.** `tool_call` reports a failed tool (it returned
+  `ok: false`, raised, or is unknown) as a map, not an error, so the driver's task
+  returned normally. Now the driver throws on such a result, so `run_graph` marks
+  the step `failed`, skips its dependents (`upstream_failed`), and still runs
+  independent steps. `run_plan`'s result changes:
+  - `ok` is True only if every step completed;
+  - `error` names the failed and skipped steps;
+  - the new `failures` maps each failed step to why: the tool's own result map,
+    recorded through a host function before the throw (`run_graph` keeps only a
+    string of one error), or `{"ok": False, "error": "Blocked: ..."}` for a step the
+    capability policy refused.
+
+  `test_a_failing_tool_surfaces_as_a_failed_step_by_name` only asserted that the
+  step's name appeared somewhere in the result; it now asserts the status, `ok` and
+  `failures`.
+
 ### Added
 
 - **`LICENSE`.** `pyproject.toml` always said MIT, but the repository had no license

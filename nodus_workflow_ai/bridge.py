@@ -42,18 +42,30 @@ _DRIVER = """
 extern __plan_steps() -> list
 extern __plan_result(result: any) -> nil
 extern __plan_shape(groups: any) -> nil
+extern __plan_step_failed(name: string, result: any) -> nil
 
 fn main() {
     let plan = __plan_steps()
     let built = {}
     let nodes = []
     for entry in plan {
+        let step_name = entry["name"]
         let tool_name = entry["tool"]
         let tool_args = entry["args"]
         let deps = []
         for dep in entry["after"] { deps = list_push(deps, built[dep]) }
-        let node = task(fn() { return tool_call(tool_name, tool_args) },
-                        {"name": entry["name"], "deps": deps})
+        // tool_call reports a failed tool (it returned ok: false, raised, or
+        // is unknown) as a map, not an error. Throwing makes run_graph mark
+        // the step failed and skip its dependents; the map goes to the host
+        // first, because run_graph keeps only a string of one error (#6).
+        let node = task(fn() {
+            let r = tool_call(tool_name, tool_args)
+            if (r["ok"] != true) {
+                __plan_step_failed(step_name, r)
+                throw r
+            }
+            return r
+        }, {"name": step_name, "deps": deps})
         built[entry["name"]] = node
         nodes = list_push(nodes, node)
     }
@@ -166,6 +178,22 @@ def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
 
     Until #2 the grant was computed and never read, so it held only because the
     driver calls nothing but the steps' own tools.
+
+    **The result** (#6):
+
+    * ``ok`` is True only if **every step completed**. A step whose tool fails
+      (returns ``ok: false``, raises, or is unknown), or that the capability
+      policy refuses, fails; the steps that depend on it are skipped
+      (``upstream_failed``); independent steps still run. ``ok`` is then False
+      and ``error`` names the failed and skipped steps.
+    * ``failures`` maps each failed step to why: the tool's own result map, or
+      for a refused step ``{"ok": False, "error": "Blocked: ..."}``.
+    * ``result`` is ``run_graph``'s result (``statuses``, ``failed``, and
+      ``steps``, which holds completed steps only); ``parallel_groups`` is the
+      plan's shape.
+
+    Through 0.2.0 a failed tool's step counted as completed, its dependents
+    ran, and ``ok`` stayed True.
     """
     undeclared = sorted({step["tool"] for step in plan.steps} - set(plan.granted_tools))
     if undeclared:
@@ -183,6 +211,12 @@ def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
     runtime.register_function(
         "__plan_shape", lambda groups: captured.setdefault("parallel_groups", groups), arity=1
     )
+    tool_failures: dict[str, Any] = {}
+    runtime.register_function(
+        "__plan_step_failed",
+        lambda name, result: tool_failures.setdefault(name, result),
+        arity=2,
+    )
     host_policy = getattr(runtime, "capability_policy", None)
     runtime.capability_policy = narrowed_policy(plan.granted_tools, host_policy)
     try:
@@ -191,10 +225,25 @@ def run_plan(plan: ValidatedPlan, runtime: Any) -> dict[str, Any]:
         runtime.capability_policy = host_policy
     if not outcome.get("ok"):
         return {"ok": False, "error": outcome.get("error"), "result": None,
-                "parallel_groups": None}
-    return {
-        "ok": True,
-        "result": captured.get("result"),
+                "parallel_groups": None, "failures": {}}
+    result = captured.get("result") or {}
+    statuses = result.get("statuses") or {}
+    failures = {
+        name: tool_failures.get(name)
+        or {"ok": False, "error": result.get("error") or f"step {name!r} failed"}
+        for name in result.get("failed") or []
+    }
+    not_run = sorted(name for name, status in statuses.items() if status != "completed")
+    reply = {
+        "ok": not not_run,
+        "result": result,
         "parallel_groups": captured.get("parallel_groups"),
         "stdout": outcome.get("stdout"),
+        "failures": failures,
     }
+    if not_run:
+        reply["error"] = (
+            f"{len(failures)} step(s) failed ({', '.join(sorted(failures))}); "
+            f"not completed: {', '.join(not_run)}"
+        )
+    return reply

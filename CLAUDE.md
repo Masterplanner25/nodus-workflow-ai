@@ -71,6 +71,13 @@ renamed, the protection rule has to change with it.
   wrapper only ever removes authority: everything it does not refuse goes to the host's
   policy. `tests/test_narrowed_grant.py` has one test per layer that fails if that layer
   is removed (checked by removing each). It works on nodus-lang 5.8.0, the floor.
+- **A failed tool fails its step** (#6, after 0.2.0). `tool_call` returns a map with
+  `ok: false` rather than raising, so the driver's task checks `r["ok"] != true`,
+  reports the map through `__plan_step_failed`, and `throw`s; `run_graph` then marks the
+  step `failed` and its dependents `upstream_failed`. `run_plan`'s `ok` is True only if
+  every status is `completed`, and `failures` holds the reasons (`run_graph` itself
+  keeps only a string of one error). Nodus needs parentheses around an `if` condition:
+  `if (cond) { ... }`.
 - **An absent `after` and `after: []` are different.** Absent means "depends on the
   previous step"; `[]` declares a root. The fallback is per step, not per plan.
 - Acyclicity is not checked on purpose: the driver can only reference a task already
