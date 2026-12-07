@@ -72,13 +72,23 @@ Things the example depends on, as the code stands:
 - **Where tools must be registered.** `run_plan` registers none. Tools added with
   `NodusRuntime.tool_registry.register(...)` are *not* visible to the driver's
   `tool_call`, which reads only `nodus.services.tool_runtime.TOOL_REGISTRY`; a plan
-  naming one validates, then each step returns `Unknown tool`.
+  naming one validates, then each step fails with `Unknown tool`.
 - **Step names.** A step without `"name"` is named by position: `step_1`, `step_2`, ...
   `LocalPlanner` emits no names, so its plans report `step_1`, `step_2`.
-- **`outcome["ok"]` is the run's, not each step's.** A tool that returns
-  `{"ok": False, ...}` (or is unknown) leaves its step's entry in
-  `outcome["result"]["steps"]` with `"ok": False`, the step still counts as completed,
-  and `outcome["ok"]` stays `True`. Check each step.
+- **`outcome["ok"]` is True only if every step completed.** A step **fails** when its
+  tool returns `{"ok": False, ...}`, raises, or is unknown, or when the capability
+  policy refuses it. Then:
+  - the steps that depend on it don't run (status `upstream_failed`), and
+    independent steps still do;
+  - `outcome["ok"]` is `False`, and `outcome["error"]` names the failed and skipped
+    steps;
+  - `outcome["failures"]` maps each failed step to why: the tool's own result, or
+    `{"ok": False, "error": "Blocked: ..."}` for a refused step;
+  - `outcome["result"]` still has `statuses`, `failed`, and `steps`, which holds
+    completed steps only.
+
+  Through 0.2.0 a failed tool's step counted as completed, its dependents ran, and
+  `outcome["ok"]` stayed `True` (#6).
 
 ## The two things that carry the weight
 
@@ -178,8 +188,8 @@ generated run reports an empty `steps` map.
 
 What code depends on:
 - **`validate_plan`, `run_plan`, `PlanRejected` and `ValidatedPlan`**, their
-  arguments, and the shape of `run_plan`'s result (`ok`, `result["steps"]`,
-  `parallel_groups`).
+  arguments, and the shape of `run_plan`'s result (`ok`, `error`, `failures`,
+  `result["statuses"]` / `["failed"]` / `["steps"]`, `parallel_groups`).
 - **The plan format a planner produces**: `steps` with `name`, `tool`, `args`
   and `after`, including the difference between an absent `after` and `after: []`.
 - **What validation refuses, and the narrowed grant.** A plan that validated
